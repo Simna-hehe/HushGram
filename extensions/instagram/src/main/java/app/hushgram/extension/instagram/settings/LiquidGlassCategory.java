@@ -157,7 +157,7 @@ final class LiquidGlassCategory {
         preview.redrawOn(searchInPill);
         glass.addPreference(searchInPill);
         glass.addPreference(toggle(context, Settings.GLASS_TAB_BAR_SHRINK_ON_SCROLL, L10n.t("Shrink the pill as you scroll"),
-                L10n.t("With Liquid glass look off, scrolling a list down makes the pill smaller, and scrolling up "
+                L10n.t("Scrolling a list down makes the whole pill smaller, round ends kept, and scrolling up "
                         + "or changing tab brings it back to full size. Hide the tab bar as you scroll takes over "
                         + "when it's on. Restart Instagram after changing it.")));
         Preference material = toggle(context, Settings.GLASS_TAB_BAR_MATERIAL, L10n.t("Material look"),

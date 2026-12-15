@@ -1,0 +1,35 @@
+name: Build patches
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read # Morphe patcher comes from GitHub Packages
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # ubuntu-latest ships the Android SDK (ANDROID_HOME is set).
+      - name: Build bundle
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:generatePatchesList :patches:buildAndroid --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hushgram-patches
+          path: patches/build/release/*.mpp
+          if-no-files-found: error

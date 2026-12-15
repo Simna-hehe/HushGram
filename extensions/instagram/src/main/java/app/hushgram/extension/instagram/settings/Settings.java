@@ -2868,7 +2868,7 @@ public class Settings extends BaseSettings {
     public static final BooleanSetting GLASS_TAB_BAR_SHRINK_ON_SCROLL =
             new BooleanSetting("hushgram_glass_tab_bar_shrink_on_scroll", FALSE, true, new Setting.Availability() {
                 @Override public boolean isAvailable() {
-                    return GLASS_TAB_BAR.savedValue() && !GLASS_TAB_BAR_LIQUID.savedValue();
+                    return GLASS_TAB_BAR.savedValue();
                 }
 
                 @Override public List<Setting<?>> getParentSettings() {
