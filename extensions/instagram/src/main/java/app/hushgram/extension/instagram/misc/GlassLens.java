@@ -90,8 +90,11 @@ public final class GlassLens {
             + "  float2 normal = q.x > 0.0 && q.y > 0.0 ? normalize(q) * side\n"
             + "      : (q.x > q.y ? float2(side.x, 0.0) : float2(0.0, side.y));\n"
             + "  float depth = max(0.0, -d);\n"
-            + "  float2 source = depth < band ? p - normal * (2.0 * (band - depth)) : p;\n"
-            + "  return content.eval(source) * inside;\n"
+            + "  if (depth >= band) return content.eval(p) * inside;\n"
+            + "  float2 source = p - normal * (2.0 * (band - depth));\n"
+            // The mirror fades in from the band's inner line, so the fold there doesn't draw a second pill's edge.
+            + "  float w = smoothstep(0.0, 1.0, 1.0 - depth / band);\n"
+            + "  return mix(content.eval(p), content.eval(source), w) * inside;\n"
             + "}\n";
 
     /**
