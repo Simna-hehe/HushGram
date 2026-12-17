@@ -4128,7 +4128,7 @@ public final class GlassTabBar {
             private boolean blurShown;
             @Nullable private GlassLens lens;
             /** The rims of the liquid pill and of Search's circle (#369), a render node each, as both draw in one frame. */
-            @Nullable private GlassLens rimLens, circleRim;
+            @Nullable private GlassLens rimLens, circleRim, bubbleBevel;
             private final Paint bubbleSheen = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint bubbleRim = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Matrix bubbleMatrix = new Matrix();
@@ -4437,10 +4437,15 @@ public final class GlassTabBar {
                     capsule.inset(-capsule.width() * swell, -capsule.height() * swell);
                     corner *= size;
                 }
-                if (bubble) paintLens(canvas, corner, lensNow);
+                // The bevelled look (BitChord style) gives the bubble the same bevelled rim as the pill, in place of the magnifier.
+                if (bubble) {
+                    if (bevel) paintBevel(canvas, corner);
+                    else paintLens(canvas, corner, lensNow);
+                }
                 fill.setColor(color);
                 if (share > 0f) canvas.drawRoundRect(capsule, corner, corner, fill);
                 if (bubble) paintBubble(canvas, corner, share);
+                if (bubble && bevel && blurShown && share > 0f) GlassLens.shine(canvas, capsule, corner, density);
                 if (elapsed < (bubble ? SPRING_MS : SLIDE_MS) || (held ? holdNow < 1f : holdNow > 0f)) invalidateSelf();
             }
 
@@ -4463,6 +4468,20 @@ public final class GlassTabBar {
              * only where the pill is blurred. The pill's tint goes back over it so the bubble reads as part of the pill.
              * [hold] is how far a held finger has grown it, which bends it harder (#705).
              */
+            /** The bubble's bevelled rim, as the pill's ({@link Settings#GLASS_TAB_BAR_BEVEL}), with the pill's tint back over it. */
+            private void paintBevel(Canvas canvas, float corner) {
+                if (!blurShown || !GlassLens.supported()) return;
+                GlassLens made = bubbleBevel;
+                if (made == null) {
+                    made = new GlassLens(true);
+                    bubbleBevel = made;
+                }
+                if (made.paint(canvas, node, nodeLeft, nodeTop, DOWNSAMPLE, bar.getWidth(), bar.getHeight(), capsule, corner)) {
+                    fill.setColor(glassFill(glassDrawn, amoledDrawn, true, opacityScale()));
+                    canvas.drawRoundRect(capsule, corner, corner, fill);
+                }
+            }
+
             private void paintLens(Canvas canvas, float corner, float hold) {
                 if (!blurShown || !GlassLens.supported()) return;
                 GlassLens made = lens;
@@ -4638,6 +4657,7 @@ public final class GlassTabBar {
                 if (lens != null) lens.discard();
                 if (rimLens != null) rimLens.discard();
                 if (circleRim != null) circleRim.discard();
+                if (bubbleBevel != null) bubbleBevel.discard();
                 leftOut.clear();
                 surfaces.clear();
                 skipped.clear();
