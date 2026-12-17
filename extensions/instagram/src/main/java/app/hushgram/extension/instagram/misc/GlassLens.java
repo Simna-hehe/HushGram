@@ -4,7 +4,9 @@
  */
 package app.hushgram.extension.instagram.misc;
 
+import android.graphics.BlendMode;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
@@ -92,6 +94,101 @@ public final class GlassLens {
             + "  return content.eval(source) * inside;\n"
             + "}\n";
 
+    /**
+     * The bevelled rim ({@link Settings#GLASS_TAB_BAR_BEVEL}): within [band] of the edge the backdrop is pulled
+     * in from beyond the edge along the edge's normal, by a quarter-circle curve that is 0 at the band's inner
+     * line and [band] at the edge, so the rim reads as a rounded glass bevel rather than a mirror. The rounded
+     * box distance and the circular falloff follow the refraction in Kyant0/backdrop (Apache 2.0), as used by
+     * BitChord (GPL-3.0); this is HushGram's own shader.
+     */
+    private static final String BEVEL_SHADER = ""
+            + "uniform shader content;\n"
+            + "uniform float4 box;\n"
+            + "uniform float radius;\n"
+            + "uniform float band;\n"
+            + "half4 main(float2 p) {\n"
+            + "  float2 mid = (box.xy + box.zw) * 0.5;\n"
+            + "  float2 hs = (box.zw - box.xy) * 0.5;\n"
+            + "  float2 q = abs(p - mid) - (hs - float2(radius));\n"
+            + "  float d = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;\n"
+            + "  float inside = clamp(0.5 - d, 0.0, 1.0);\n"
+            + "  if (inside <= 0.0) return half4(0.0);\n"
+            + "  float depth = max(0.0, -d);\n"
+            + "  if (depth >= band) return content.eval(p) * inside;\n"
+            + "  float2 side = sign(p - mid);\n"
+            + "  float2 normal = q.x > 0.0 && q.y > 0.0 ? normalize(q) * side\n"
+            + "      : (q.x > q.y ? float2(side.x, 0.0) : float2(0.0, side.y));\n"
+            + "  float t = 1.0 - depth / band;\n"
+            + "  float pull = (1.0 - sqrt(max(0.0, 1.0 - t * t))) * band;\n"
+            + "  return content.eval(p + normal * pull) * inside;\n"
+            + "}\n";
+
+    /**
+     * The bevel's light ({@link Settings#GLASS_TAB_BAR_BEVEL}), as a paint for a thin stroke round the rim: white
+     * whose strength is how squarely the edge faces a light from [light], so the top left and bottom right
+     * catch it and the other two corners stay dark, as BitChord's glass does.
+     */
+    private static final String SHINE_SHADER = ""
+            + "uniform float4 box;\n"
+            + "uniform float radius;\n"
+            + "uniform float2 light;\n"
+            + "uniform float strength;\n"
+            + "half4 main(float2 p) {\n"
+            + "  float2 mid = (box.xy + box.zw) * 0.5;\n"
+            + "  float2 hs = (box.zw - box.xy) * 0.5;\n"
+            + "  float2 q = abs(p - mid) - (hs - float2(radius));\n"
+            + "  float2 side = sign(p - mid);\n"
+            + "  float2 normal = q.x > 0.0 && q.y > 0.0 ? normalize(q) * side\n"
+            + "      : (q.x > q.y ? float2(side.x, 0.0) : float2(0.0, side.y));\n"
+            + "  float a = abs(dot(normal, light)) * strength;\n"
+            + "  return half4(a, a, a, a);\n"
+            + "}\n";
+
+    /** How bright the bevel's light is at its brightest, BitChord's half-white. */
+    static final float SHINE_STRENGTH = 0.5f;
+    /** How wide the bevel's light is, in dp. */
+    static final float SHINE_WIDTH_DP = 0.75f;
+    /** How deep the bevel reaches, as a share of the pill's half height: BitChord's 24dp over its 64dp bar. */
+    static final float BEVEL_BAND = 0.75f;
+
+    @Nullable private static RuntimeShader shine;
+    @Nullable private static Paint shinePaint;
+    private static boolean shineBroken;
+
+    /**
+     * Strokes the bevel's light round [box] with [radius] corners into [canvas] at [density], on Android 13 and
+     * newer. A failure turns it off for good and the pill carries on without it.
+     */
+    static void shine(Canvas canvas, RectF box, float radius, float density) {
+        if (shineBroken || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !canvas.isHardwareAccelerated()) return;
+        try {
+            RuntimeShader made = shine;
+            Paint paint = shinePaint;
+            if (made == null || paint == null) {
+                made = new RuntimeShader(SHINE_SHADER);
+                paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setBlendMode(BlendMode.PLUS);
+                paint.setShader(made);
+                shine = made;
+                shinePaint = paint;
+            }
+            float width = Math.max(1f, SHINE_WIDTH_DP * density);
+            float half = width / 2f;
+            made.setFloatUniform("box", box.left, box.top, box.right, box.bottom);
+            made.setFloatUniform("radius", Math.max(0f, radius));
+            // A light from the top left, at 45 degrees.
+            made.setFloatUniform("light", -0.70710677f, -0.70710677f);
+            made.setFloatUniform("strength", SHINE_STRENGTH);
+            paint.setStrokeWidth(width);
+            float r = Math.max(0f, radius - half);
+            canvas.drawRoundRect(box.left + half, box.top + half, box.right - half, box.bottom - half, r, r, paint);
+        } catch (Throwable failure) {
+            shineBroken = true;
+            GlassTabBar.diagnose("bevel light failed", failure);
+        }
+    }
+
     /** How deep the rim's mirrored band reaches into the pill, as a share of the pill's half height. */
     static final float RIM_BAND = 0.42f;
 
@@ -140,7 +237,11 @@ public final class GlassLens {
     /** The bubble's lens, or with [rim] the pill's rim. */
     public GlassLens(boolean rim) {
         this.rim = rim;
+        this.bevel = rim && Settings.GLASS_TAB_BAR_BEVEL.get();
     }
+
+    /** Whether this rim is the bevelled one ({@link Settings#GLASS_TAB_BAR_BEVEL}) rather than the mirror. */
+    private final boolean bevel;
 
     /** The bend's strength in percent: the one being dragged, else the slider's, else the standard for a bar with no bend switch on. */
     int percent() {
@@ -176,7 +277,7 @@ public final class GlassLens {
         try {
             RuntimeShader lens = shader;
             if (lens == null) {
-                lens = new RuntimeShader(rim ? RIM_SHADER : SHADER);
+                lens = new RuntimeShader(rim ? (bevel ? BEVEL_SHADER : RIM_SHADER) : SHADER);
                 shader = lens;
             }
             RenderNode layer = node;
@@ -187,7 +288,8 @@ public final class GlassLens {
             lens.setFloatUniform("box", box.left, box.top, box.right, box.bottom);
             lens.setFloatUniform("radius", Math.max(0f, radius));
             if (rim) {
-                lens.setFloatUniform("band", bandShare(percent()) * across / 2f);
+                float share = bevel ? Math.min(MAX_RIM_BAND, BEVEL_BAND * scale(percent())) : bandShare(percent());
+                lens.setFloatUniform("band", share * across / 2f);
             } else {
                 float bend = scale(percent());
                 lens.setFloatUniform("centre", centre(bend, boost));

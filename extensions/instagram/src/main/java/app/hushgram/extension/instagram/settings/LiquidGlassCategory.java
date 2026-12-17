@@ -141,6 +141,9 @@ final class LiquidGlassCategory {
         glass.addPreference(toggle(context, Settings.GLASS_TAB_BAR_REFRACT, L10n.t("Bend light at the edges"),
                 slowsOlderPhones(L10n.t("The pill's rim bends what's behind it like real glass, so what passes under the "
                         + "edge shows upside down. Android 13 and newer. Restart Instagram after changing it."))));
+        glass.addPreference(toggle(context, Settings.GLASS_TAB_BAR_BEVEL, L10n.t("Bevelled glass edge"),
+                slowsOlderPhones(L10n.t("The pill's rim curves what's behind it smoothly, like a rounded glass bevel, "
+                        + "and a thin light catches the edge. Android 13 and newer. Restart Instagram after changing it."))));
         glass.addPreference(glassRefractRow(context));
         glass.addPreference(toggle(context, Settings.GLASS_TAB_BAR_KEEP_SIZE, L10n.t("Keep the pill full size"),
                 L10n.t("Scrolling a list down leaves the liquid pill as it is, every tab in place. Restart "

@@ -2903,6 +2903,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_glass_tab_bar_refract", FALSE, true, parent(GLASS_TAB_BAR_BLUR));
 
     /**
+     * Under {@link #GLASS_TAB_BAR_BLUR}: the bevelled look. The pill's rim bends what's behind it smoothly toward
+     * the edge, like a rounded glass bevel, instead of {@link #GLASS_TAB_BAR_REFRACT}'s mirror, and a thin light
+     * catches the rim from the top left. Turns the bend on by itself. Android 13 and newer. Read as the bar is
+     * built, so a change asks for a restart. Off to start.
+     */
+    public static final BooleanSetting GLASS_TAB_BAR_BEVEL =
+            new BooleanSetting("hushgram_glass_tab_bar_bevel", FALSE, true, parent(GLASS_TAB_BAR_BLUR));
+
+    /**
      * Under {@link #GLASS_TAB_BAR_HAPTICS}: which tick plays ({@link app.hushgram.extension.instagram.misc.HapticStyle}).
      * Starts on the phone's own click. A choice because only a hand can say which feels right.
      */

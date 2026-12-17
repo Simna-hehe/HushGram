@@ -2614,6 +2614,8 @@ public final class GlassTabBar {
         private final boolean material;
         /** Whether the pill's rim bends what's behind it (#369), the liquid pill's or the standard one's (#391). */
         private final boolean refract;
+        /** The bevelled look (BitChord style): a smooth bevel at the rim instead of the mirror, and a light on the edge. */
+        private final boolean bevel;
         /** How far the liquid bar has shrunk to its compact row: 0 is the whole bar, 1 the tab you're on and Search. */
         private float compact;
         @Nullable private ValueAnimator compacting;
@@ -2673,7 +2675,8 @@ public final class GlassTabBar {
             this.liquid = Settings.GLASS_TAB_BAR_LIQUID.get();
             this.searchInPill = liquid && Settings.GLASS_TAB_BAR_SEARCH_IN_PILL.get();
             this.holdLens = liquid && Settings.GLASS_TAB_BAR_HOLD_LENS.get();
-            this.refract = Settings.GLASS_TAB_BAR_REFRACT.get();
+            this.bevel = Settings.GLASS_TAB_BAR_BEVEL.get();
+            this.refract = Settings.GLASS_TAB_BAR_REFRACT.get() || bevel;
             boolean hideOnScroll = Settings.GLASS_TAB_BAR_HIDE_ON_SCROLL.get();
             // The liquid look shrinks the bar as a list scrolls down, unless a scroll is to take it away altogether
             // or the pill is to keep its full size (#256). Without the look, the pill only shrinks when asked to (#638).
@@ -4211,6 +4214,7 @@ public final class GlassTabBar {
                     keepSheen(dark);
                     canvas.drawRoundRect(rect, radius, radius, sheen);
                 }
+                if (bevel && blurred && !HushgramPause.isPaused()) GlassLens.shine(canvas, rect, radius, density);
 
                 drawCapsule(canvas, rect, cornerPx(corners, true, rect.height() - 2 * dp(HIGHLIGHT_INSET_DP), density), 1f);
 
@@ -4255,6 +4259,10 @@ public final class GlassTabBar {
                 if (!amoledDrawn) {
                     keepSheen(dark);
                     canvas.drawPath(shapes, sheen);
+                }
+                if (bevel && blurred) {
+                    GlassLens.shine(canvas, shrunk, shrunk.height() / 2f, density);
+                    if (apart) GlassLens.shine(canvas, circle, circle.height() / 2f, density);
                 }
 
                 View selected = selectedTab();
