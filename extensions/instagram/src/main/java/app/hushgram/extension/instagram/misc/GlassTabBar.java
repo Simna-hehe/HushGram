@@ -3378,7 +3378,14 @@ public final class GlassTabBar {
                     inset = Math.max(inset, left ? cutout.getSafeInsetLeft() : cutout.getSafeInsetRight());
                 }
             }
-            bar.getLocationInWindow(barAt);
+            // Where the bar is laid out, not where it's drawn: shrunk on a scroll (#638) it's drawn narrower and
+            // its scale would read as the bar running past the right edge, padding the tabs off the pill's middle.
+            if (bar.getParent() instanceof View) {
+                ((View) bar.getParent()).getLocationInWindow(barAt);
+                barAt[0] += bar.getLeft();
+            } else {
+                bar.getLocationInWindow(barAt);
+            }
             int fromEdge = left ? barAt[0] : bar.getRootView().getWidth() - (barAt[0] + bar.getWidth());
             return Math.min(padding, Math.max(0, inset - fromEdge));
         }
