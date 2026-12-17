@@ -99,7 +99,7 @@ public final class GlassLens {
 
     /**
      * The bevelled rim ({@link Settings#GLASS_TAB_BAR_BEVEL}): within [band] of the edge the backdrop is pulled
-     * in from beyond the edge along the edge's normal, by a quarter-circle curve that is 0 at the band's inner
+     * from further in along the edge's normal (never from past the edge, where there is no backdrop), by a quarter-circle curve that is 0 at the band's inner
      * line and [band] at the edge, so the rim reads as a rounded glass bevel rather than a mirror. The rounded
      * box distance and the circular falloff follow the refraction in Kyant0/backdrop (Apache 2.0), as used by
      * BitChord (GPL-3.0); this is HushGram's own shader.
@@ -123,7 +123,7 @@ public final class GlassLens {
             + "      : (q.x > q.y ? float2(side.x, 0.0) : float2(0.0, side.y));\n"
             + "  float t = 1.0 - depth / band;\n"
             + "  float pull = (1.0 - sqrt(max(0.0, 1.0 - t * t))) * band;\n"
-            + "  return content.eval(p + normal * pull) * inside;\n"
+            + "  return content.eval(p - normal * pull) * inside;\n"
             + "}\n";
 
     /**
