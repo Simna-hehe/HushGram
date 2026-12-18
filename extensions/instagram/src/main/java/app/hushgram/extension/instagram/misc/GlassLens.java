@@ -147,6 +147,39 @@ public final class GlassLens {
             + "  return half4(a, a, a, a);\n"
             + "}\n";
 
+    /**
+     * The lifted selection pill's lens ({@link GlassPillMotion}): within [height] of its rim the bar under it (the
+     * glass and the tabs) is drawn from further out, by a quarter-circle curve up to [amount] at the edge, so what's
+     * round the pill bends into its rim as through a drop of glass, its colours split a little ([chroma]).
+     * BitChord's lift lens: 12dp deep, 14dp strong, with chromatic aberration.
+     */
+    static final String PILL_SHADER = ""
+            + "uniform shader content;\n"
+            + "uniform float4 box;\n"
+            + "uniform float radius;\n"
+            + "uniform float height;\n"
+            + "uniform float amount;\n"
+            + "uniform float chroma;\n"
+            + "half4 main(float2 p) {\n"
+            + "  float2 mid = (box.xy + box.zw) * 0.5;\n"
+            + "  float2 hs = (box.zw - box.xy) * 0.5;\n"
+            + "  float2 q = abs(p - mid) - (hs - float2(radius));\n"
+            + "  float d = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;\n"
+            + "  float inside = clamp(0.5 - d, 0.0, 1.0);\n"
+            + "  if (inside <= 0.0) return half4(0.0);\n"
+            + "  float depth = max(0.0, -d);\n"
+            + "  if (height < 0.5 || depth >= height) return content.eval(p) * inside;\n"
+            + "  float2 side = sign(p - mid);\n"
+            + "  float2 normal = q.x > 0.0 && q.y > 0.0 ? normalize(q) * side\n"
+            + "      : (q.x > q.y ? float2(side.x, 0.0) : float2(0.0, side.y));\n"
+            + "  float t = 1.0 - depth / height;\n"
+            + "  float2 off = normal * (1.0 - sqrt(max(0.0, 1.0 - t * t))) * amount;\n"
+            + "  half4 g = content.eval(p + off);\n"
+            + "  half r = content.eval(p + off * (1.0 - chroma)).r;\n"
+            + "  half b = content.eval(p + off * (1.0 + chroma)).b;\n"
+            + "  return half4(r, g.g, b, g.a) * inside;\n"
+            + "}\n";
+
     /** How bright the bevel's light is at its brightest, BitChord's half-white. */
     static final float SHINE_STRENGTH = 0.5f;
     /** How wide the bevel's light is, in dp. */
@@ -163,6 +196,12 @@ public final class GlassLens {
      * newer. A failure turns it off for good and the pill carries on without it.
      */
     static void shine(Canvas canvas, RectF box, float radius, float density) {
+        shine(canvas, box, radius, density, 1f);
+    }
+
+    /** As {@link #shine(Canvas, RectF, float, float)}, at [alpha] of its strength. */
+    static void shine(Canvas canvas, RectF box, float radius, float density, float alpha) {
+        if (alpha <= 0f) return;
         if (shineBroken || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !canvas.isHardwareAccelerated()) return;
         try {
             RuntimeShader made = shine;
@@ -182,7 +221,7 @@ public final class GlassLens {
             made.setFloatUniform("radius", Math.max(0f, radius));
             // A light from the top left, at 45 degrees.
             made.setFloatUniform("light", -0.70710677f, -0.70710677f);
-            made.setFloatUniform("strength", SHINE_STRENGTH);
+            made.setFloatUniform("strength", SHINE_STRENGTH * Math.min(1f, alpha));
             paint.setStrokeWidth(width);
             float r = Math.max(0f, radius - half);
             canvas.drawRoundRect(box.left + half, box.top + half, box.right - half, box.bottom - half, r, r, paint);

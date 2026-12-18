@@ -31,6 +31,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
+import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -1241,6 +1242,13 @@ public final class GlassTabBar {
     static final long SLIDE_MS = 280;
     /** How long the liquid look's bubble springs to a new tab before it rests there (#289). Never under {@link #SLIDE_MS}. */
     static final long SPRING_MS = 600;
+    /** How much taller than the pill the bevelled look's selection pill stands while lifted, BitChord's 9dp. */
+    static final int PILL_GROW_DP = 9;
+    /** How deep the lifted pill's lens reaches in from its rim, and how far it bends at the rim, in dp: BitChord's. */
+    static final int LIFT_LENS_HEIGHT_DP = 12;
+    static final int LIFT_LENS_AMOUNT_DP = 14;
+    /** How far apart the lifted pill's lens pulls red and blue, as a share of its bend. */
+    static final float LIFT_CHROMA = 0.08f;
     /** How fast the bubble's spring swings, in radians a second: one swing in 0.4 s, about what iOS springs use. */
     static final double SPRING_SPEED = 2 * Math.PI / 0.4;
     /** How much of each swing the spring loses. This much carries the bubble about 7 percent past its tab. */
@@ -4364,6 +4372,155 @@ public final class GlassTabBar {
              * {@link #SPRING_MS}, a little past the tab and back, and never out of the pill. Below full strength,
              * on the way to the liquid look's compact row, it stays on the tab as the tab moves.
              */
+            /** The bevelled look's selection pill physics, BitChord's (see {@link GlassPillMotion}). */
+            @Nullable private GlassPillMotion motion;
+            /** Where the bevelled look's pill is drawn this frame, in the bar's pixels. */
+            private final RectF liftBox = new RectF();
+            @Nullable private RenderNode liftNode;
+            @Nullable private RuntimeShader liftShader;
+            @Nullable private LiftOverlay liftOverlay;
+            private boolean liftBroken;
+
+            /**
+             * The bevelled look's pill, moved as BitChord's is: flat in its tab at rest, and lifted into a glass lens over
+             * the tabs, past the bar's height, while it travels or a finger holds it, deflating on landing.
+             */
+            private void liftPill(Canvas canvas, RectF within, float inset, float targetLeft, float targetRight) {
+                GlassPillMotion m = motion;
+                if (m == null) {
+                    m = new GlassPillMotion(density);
+                    motion = m;
+                }
+                double goal = (targetLeft + targetRight) / 2.0;
+                float restW = Math.max(1f, targetRight - targetLeft);
+                if (!Float.isNaN(dragX)) {
+                    if (!m.dragging) m.startDrag();
+                    m.dragTo(dragX);
+                } else if (m.dragging) {
+                    m.release(goal);
+                } else if (Double.isNaN(m.target) || (m.isFlat && Math.abs(goal - m.target) < restW / 2f)) {
+                    // Placed, or the tab nudged by a layout: no trip to make.
+                    if (Double.isNaN(m.target) || goal != m.target) m.snapTo(goal);
+                } else if (goal != m.target) {
+                    m.animateTo(goal);
+                }
+                boolean moving = m.tick(System.nanoTime());
+                if (m.dragging) tick(m.position);
+
+                float restH = Math.max(1f, within.height() - 2 * inset);
+                float raisedH = rect.height() + dp(PILL_GROW_DP);
+                float raisedW = raisedH * restW / restH;
+                float w = m.liveWidth(restW, raisedW);
+                float h = m.liveHeight(restH, raisedH);
+                float cy = within.centerY();
+                liftBox.set(m.position - w / 2f, cy - h / 2f, m.position + w / 2f, cy + h / 2f);
+                if (m.isFlat || liftBroken) {
+                    fill.setColor(highlight(glassDrawn));
+                    canvas.drawRoundRect(liftBox, h / 2f, h / 2f, fill);
+                } else {
+                    LiftOverlay over = liftOverlay;
+                    if (over == null) {
+                        over = new LiftOverlay();
+                        liftOverlay = over;
+                        bar.getOverlay().add(over);
+                    }
+                    over.setBounds(0, 0, bar.getWidth(), bar.getHeight());
+                }
+                if (moving) invalidateSelf();
+            }
+
+            /** BitChord's lifted pill, drawn over the tabs: the bar under it through a lens, with a rim and a shadow. */
+            private final class LiftOverlay extends Drawable {
+                private final Paint shade = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                @Override public void draw(@NonNull Canvas canvas) {
+                    GlassPillMotion m = motion;
+                    if (m == null || m.isFlat || liftBroken || !bevel || !liquidNow()) return;
+                    RectF box = liftBox;
+                    float radius = box.height() / 2f;
+                    // The rim and its shadow are gone by the time the hand-off is 55% through.
+                    float rim = Math.max(0f, Math.min(1f, (m.glassPresence - 0.45f) / 0.55f)) * m.material;
+                    if (rim > 0f) {
+                        // BitChord's pill shadow: 12dp soft, 2dp down, black at 30%.
+                        for (int i = 6; i >= 1; i--) {
+                            float spread = dp(12) * i / 6f;
+                            shade.setColor(Color.argb(Math.round(255 * 0.3f * rim / 6f), 0, 0, 0));
+                            canvas.drawRoundRect(box.left - spread / 2f, box.top - spread / 2f + dp(2),
+                                    box.right + spread / 2f, box.bottom + spread / 2f + dp(2),
+                                    radius + spread / 2f, radius + spread / 2f, shade);
+                        }
+                    }
+                    if (!blurShown || !canvas.isHardwareAccelerated()) {
+                        fill.setColor(highlight(glassDrawn));
+                        canvas.drawRoundRect(box, radius, radius, fill);
+                        return;
+                    }
+                    try {
+                        RenderNode layer = liftNode;
+                        RuntimeShader lens = liftShader;
+                        if (layer == null || lens == null) {
+                            layer = new RenderNode("hushgram-glass-lift");
+                            lens = new RuntimeShader(GlassLens.PILL_SHADER);
+                            liftNode = layer;
+                            liftShader = lens;
+                        }
+                        int width = bar.getWidth(), height = bar.getHeight();
+                        layer.setPosition(0, 0, width, height);
+                        Canvas rec = layer.beginRecording(width, height);
+                        try {
+                            // What the pill refracts, bottom to top: the page, the bar's glass, the selection fill, the tabs.
+                            drawBackdrop(rec);
+                            int saved = rec.save();
+                            rec.clipPath(shapes);
+                            fill.setColor(glassFill(glassDrawn, amoledDrawn, true, opacityScale()));
+                            rec.drawRect(0, 0, width, height, fill);
+                            rec.restoreToCount(saved);
+                            int flat = highlight(glassDrawn);
+                            int alpha = Math.round(Color.alpha(flat) * (1f - m.material));
+                            if (alpha > 0) {
+                                fill.setColor((flat & 0x00ffffff) | (alpha << 24));
+                                rec.drawRoundRect(box, radius, radius, fill);
+                            }
+                            for (int i = 0; i < bar.getChildCount(); i++) {
+                                View child = bar.getChildAt(i);
+                                if (child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0f) continue;
+                                int s = rec.save();
+                                rec.translate(child.getLeft(), child.getTop());
+                                rec.concat(child.getMatrix());
+                                if (child.getAlpha() < 1f) {
+                                    rec.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(child.getAlpha() * 255));
+                                }
+                                child.draw(rec);
+                                rec.restoreToCount(s);
+                            }
+                        } finally {
+                            layer.endRecording();
+                        }
+                        lens.setFloatUniform("box", box.left, box.top, box.right, box.bottom);
+                        lens.setFloatUniform("radius", radius);
+                        lens.setFloatUniform("height", dp(LIFT_LENS_HEIGHT_DP) * m.glassPresence);
+                        lens.setFloatUniform("amount", dp(LIFT_LENS_AMOUNT_DP) * m.material);
+                        lens.setFloatUniform("chroma", LIFT_CHROMA);
+                        layer.setRenderEffect(RenderEffect.createRuntimeShaderEffect(lens, "content"));
+                        canvas.drawRenderNode(layer);
+                        GlassLens.shine(canvas, box, radius, density, rim);
+                    } catch (Throwable failure) {
+                        liftBroken = true;
+                        diagnose("lifted pill failed", failure);
+                    }
+                }
+
+                @Override public void setAlpha(int alpha) {
+                }
+
+                @Override public void setColorFilter(@Nullable ColorFilter filter) {
+                }
+
+                @Override public int getOpacity() {
+                    return PixelFormat.TRANSLUCENT;
+                }
+            }
+
             private void drawCapsule(Canvas canvas, RectF within, float corner, float share) {
                 View selected = selectedTab();
                 if (selected == null) return;
@@ -4375,6 +4532,10 @@ public final class GlassTabBar {
                 float shown = selected.getTranslationX() + toIcon;
                 float targetLeft = Math.max(within.left + inset, selected.getLeft() + shown - grow);
                 float targetRight = Math.min(within.right - inset, selected.getRight() + shown + grow);
+                if (bevel && liquidNow() && share > 0f && GlassLens.supported()) {
+                    liftPill(canvas, within, inset, targetLeft, targetRight);
+                    return;
+                }
                 long now = AnimationUtils.currentAnimationTimeMillis();
                 if (!Float.isNaN(dragX)) {
                     // A finger slides it (#136): it sits on the finger, as wide as the selected tab's, and
@@ -4658,6 +4819,9 @@ public final class GlassTabBar {
                 if (rimLens != null) rimLens.discard();
                 if (circleRim != null) circleRim.discard();
                 if (bubbleBevel != null) bubbleBevel.discard();
+                if (liftNode != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) liftNode.discardDisplayList();
+                if (liftOverlay != null) { bar.getOverlay().remove(liftOverlay); liftOverlay = null; }
+                motion = null;
                 leftOut.clear();
                 surfaces.clear();
                 skipped.clear();
