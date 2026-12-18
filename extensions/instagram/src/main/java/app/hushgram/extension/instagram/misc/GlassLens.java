@@ -149,9 +149,10 @@ public final class GlassLens {
 
     /**
      * The lifted selection pill's lens ({@link GlassPillMotion}): within [height] of its rim the bar under it (the
-     * glass and the tabs) is drawn from further out, by a quarter-circle curve up to [amount] at the edge, so what's
-     * round the pill bends into its rim as through a drop of glass, its colours split a little ([chroma]).
-     * BitChord's lift lens: 12dp deep, 14dp strong, with chromatic aberration.
+     * glass and the tabs) is drawn from further in, by a quarter-circle curve up to [amount] at the edge, so the pill
+     * magnifies into its rim as a drop of glass does. Toward its corners the bend splits into a spectrum, red one way
+     * and violet the other, strongest on the diagonals. After Kyant0/backdrop's refraction with dispersion (Apache 2.0)
+     * as BitChord's lift lens uses it: 12dp deep, 14dp strong.
      */
     static final String PILL_SHADER = ""
             + "uniform shader content;\n"
@@ -159,25 +160,39 @@ public final class GlassLens {
             + "uniform float radius;\n"
             + "uniform float height;\n"
             + "uniform float amount;\n"
-            + "uniform float chroma;\n"
             + "half4 main(float2 p) {\n"
             + "  float2 mid = (box.xy + box.zw) * 0.5;\n"
             + "  float2 hs = (box.zw - box.xy) * 0.5;\n"
-            + "  float2 q = abs(p - mid) - (hs - float2(radius));\n"
+            + "  float2 c = p - mid;\n"
+            + "  float2 q = abs(c) - (hs - float2(radius));\n"
             + "  float d = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;\n"
             + "  float inside = clamp(0.5 - d, 0.0, 1.0);\n"
             + "  if (inside <= 0.0) return half4(0.0);\n"
             + "  float depth = max(0.0, -d);\n"
             + "  if (height < 0.5 || depth >= height) return content.eval(p) * inside;\n"
-            + "  float2 side = sign(p - mid);\n"
-            + "  float2 normal = q.x > 0.0 && q.y > 0.0 ? normalize(q) * side\n"
-            + "      : (q.x > q.y ? float2(side.x, 0.0) : float2(0.0, side.y));\n"
+            // The normal off a rounder box than the pill, so it turns smoothly along the straight sides too.
+            + "  float soft = min(radius * 1.5, min(hs.x, hs.y));\n"
+            + "  float2 k = abs(c) - (hs - float2(soft));\n"
+            + "  float2 normal = (k.x >= 0.0 || k.y >= 0.0)\n"
+            + "      ? sign(c) * normalize(max(k, float2(0.0001)))\n"
+            + "      : sign(c) * (k.x >= k.y ? float2(1.0, 0.0) : float2(0.0, 1.0));\n"
             + "  float t = 1.0 - depth / height;\n"
-            + "  float2 off = normal * (1.0 - sqrt(max(0.0, 1.0 - t * t))) * amount;\n"
-            + "  half4 g = content.eval(p + off);\n"
-            + "  half r = content.eval(p + off * (1.0 - chroma)).r;\n"
-            + "  half b = content.eval(p + off * (1.0 + chroma)).b;\n"
-            + "  return half4(r, g.g, b, g.a) * inside;\n"
+            + "  float2 bend = -normal * (1.0 - sqrt(max(0.0, 1.0 - t * t))) * amount;\n"
+            + "  float2 at = p + bend;\n"
+            + "  float2 split = bend * (c.x * c.y) / (hs.x * hs.y);\n"
+            // Seven samples across the spectrum, each adding to the channels its colour has.
+            + "  half4 o = content.eval(at + split);\n"
+            + "  half4 o1 = content.eval(at + split * 0.6667);\n"
+            + "  half4 o2 = content.eval(at + split * 0.3333);\n"
+            + "  half4 g = content.eval(at);\n"
+            + "  half4 o4 = content.eval(at - split * 0.3333);\n"
+            + "  half4 o5 = content.eval(at - split * 0.6667);\n"
+            + "  half4 o6 = content.eval(at - split);\n"
+            + "  half r = (o.r + o1.r + o2.r) / 3.5 + o6.r / 7.0;\n"
+            + "  half gr = o1.g / 7.0 + (o2.g + g.g + o4.g) / 3.5;\n"
+            + "  half b = (o4.b + o5.b + o6.b) / 3.0;\n"
+            + "  half a = (o.a + o1.a + o2.a + g.a + o4.a + o5.a + o6.a) / 7.0;\n"
+            + "  return half4(r, gr, b, a) * inside;\n"
             + "}\n";
 
     /** How bright the bevel's light is at its brightest, BitChord's half-white. */

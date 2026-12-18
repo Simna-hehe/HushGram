@@ -1247,8 +1247,6 @@ public final class GlassTabBar {
     /** How deep the lifted pill's lens reaches in from its rim, and how far it bends at the rim, in dp: BitChord's. */
     static final int LIFT_LENS_HEIGHT_DP = 12;
     static final int LIFT_LENS_AMOUNT_DP = 14;
-    /** How far apart the lifted pill's lens pulls red and blue, as a share of its bend. */
-    static final float LIFT_CHROMA = 0.08f;
     /** How fast the bubble's spring swings, in radians a second: one swing in 0.4 s, about what iOS springs use. */
     static final double SPRING_SPEED = 2 * Math.PI / 0.4;
     /** How much of each swing the spring loses. This much carries the bubble about 7 percent past its tab. */
@@ -4429,27 +4427,15 @@ public final class GlassTabBar {
                 if (moving) invalidateSelf();
             }
 
-            /** BitChord's lifted pill, drawn over the tabs: the bar under it through a lens, with a rim and a shadow. */
+            /** BitChord's lifted pill, drawn over the tabs: the bar under it through a lens, with a rim. */
             private final class LiftOverlay extends Drawable {
-                private final Paint shade = new Paint(Paint.ANTI_ALIAS_FLAG);
-
                 @Override public void draw(@NonNull Canvas canvas) {
                     GlassPillMotion m = motion;
                     if (m == null || m.isFlat || liftBroken || !bevel || !liquidNow()) return;
                     RectF box = liftBox;
                     float radius = box.height() / 2f;
-                    // The rim and its shadow are gone by the time the hand-off is 55% through.
+                    // The rim is gone by the time the hand-off is 55% through.
                     float rim = Math.max(0f, Math.min(1f, (m.glassPresence - 0.45f) / 0.55f)) * m.material;
-                    if (rim > 0f) {
-                        // BitChord's pill shadow: 12dp soft, 2dp down, black at 30%.
-                        for (int i = 6; i >= 1; i--) {
-                            float spread = dp(12) * i / 6f;
-                            shade.setColor(Color.argb(Math.round(255 * 0.3f * rim / 6f), 0, 0, 0));
-                            canvas.drawRoundRect(box.left - spread / 2f, box.top - spread / 2f + dp(2),
-                                    box.right + spread / 2f, box.bottom + spread / 2f + dp(2),
-                                    radius + spread / 2f, radius + spread / 2f, shade);
-                        }
-                    }
                     if (!blurShown || !canvas.isHardwareAccelerated()) {
                         fill.setColor(highlight(glassDrawn));
                         canvas.drawRoundRect(box, radius, radius, fill);
@@ -4500,7 +4486,6 @@ public final class GlassTabBar {
                         lens.setFloatUniform("radius", radius);
                         lens.setFloatUniform("height", dp(LIFT_LENS_HEIGHT_DP) * m.glassPresence);
                         lens.setFloatUniform("amount", dp(LIFT_LENS_AMOUNT_DP) * m.material);
-                        lens.setFloatUniform("chroma", LIFT_CHROMA);
                         layer.setRenderEffect(RenderEffect.createRuntimeShaderEffect(lens, "content"));
                         canvas.drawRenderNode(layer);
                         GlassLens.shine(canvas, box, radius, density, rim);
